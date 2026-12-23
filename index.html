@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Desk Drummer: tap your desk, play drums</title>
+  <meta name="description" content="Teach it the sound of your mug, notebook and laptop. Every tap plays a drum you can loop and export. Runs in your browser; no account, no API keys." />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='36' r='22' fill='%23ff6b57'/%3E%3Cellipse cx='32' cy='28' rx='22' ry='8' fill='%23fff4e0'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <div>
+        <h1>Desk Drummer</h1>
+        <p class="tag">Tap your mug, notebook and laptop. Each one plays a different drum.</p>
+      </div>
+    </div>
+    <div class="start" id="start">
+      <button id="btnSample" class="big primary">▶ Try the sample <small>no mic needed</small></button>
+      <button id="btnMic" class="big">🎤 Use my mic</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main>
+    <section class="card stage" aria-label="Your objects">
+      <div class="stage-head">
+        <h2 id="stageTitle">Your desk band</h2>
+        <div class="meters">
+          <div class="level" title="Input level"><span id="levelBar"></span><i id="noiseMark"></i></div>
+          <div class="latency" id="latency" title="Time from your tap to the drum sound">latency: –</div>
+        </div>
+      </div>
+      <p id="guide" class="guide">Press <b>Try the sample</b> to hear it right away, or <b>Use my mic</b> to teach it your own desk.</p>
+      <div class="pads" id="pads"></div>
+      <div class="teach-tools">
+        <span id="separation" class="pill muted">not taught yet</span>
+        <label class="toggle"><input type="checkbox" id="headphones" /> I'm wearing headphones</label>
+        <button id="btnReteachAll" class="small" disabled>Reteach all</button>
+        <button id="btnSaveSample" class="small" disabled title="Downloads your teach taps as a WAV plus labels, to replace the sample clip">Save my taps as the sample</button>
+      </div>
+    </section>
+
+    <section class="card looper" aria-label="Looper">
+      <div class="row">
+        <h2>Looper <small>4 bars · snaps to the beat</small></h2>
+        <div class="kits" role="radiogroup" aria-label="Drum kit" id="kits"></div>
+      </div>
+      <div class="row controls">
+        <button id="btnPlay" class="primary">▶ Play</button>
+        <button id="btnRecord" class="rec">● Record layer 1</button>
+        <label class="bpm">Tempo <input id="bpm" type="number" min="50" max="200" value="96" inputmode="numeric" /> BPM</label>
+        <input id="bpmSlider" type="range" min="50" max="200" value="96" aria-label="Tempo" />
+        <label class="toggle"><input type="checkbox" id="metronome" checked /> click</label>
+      </div>
+      <canvas id="grid" height="120" aria-label="Loop grid"></canvas>
+      <div id="recStatus" class="rec-status" aria-live="polite"></div>
+      <ol id="layers" class="layers"></ol>
+      <div class="row export">
+        <button id="btnWav" disabled>⬇ WAV</button>
+        <button id="btnMidi" disabled>⬇ MIDI</button>
+        <button id="btnShare" disabled>🔗 Copy share link</button>
+        <button id="btnClear" class="small ghost" disabled>Clear loop</button>
+      </div>
+      <input id="shareOut" class="share-out" readonly hidden aria-label="Share link" />
+    </section>
+
+    <section class="card notes">
+      <h2>Good to know</h2>
+      <ul>
+        <li><b>Nothing leaves your browser.</b> The mic sound is analysed on your device. Your teach taps are saved only in this browser.</li>
+        <li><b>Headphones help.</b> Without them, it ignores taps for a moment after each drum so the speakers don't set it off. Tick the box above when you're wearing them.</li>
+        <li><b>Latency is real.</b> It waits about 20 ms to hear enough of each tap to tell your objects apart, then your speakers add their own delay. The meter shows the total it can measure; the mic adds a little more that browsers can't report.</li>
+        <li><b>The sample clip is synthetic.</b> It was made with sound synthesis, not a microphone, so the page works for anyone. Real desks are messier.</li>
+        <li>Keys: <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> play the pads, <kbd>Space</kbd> play/stop, <kbd>R</kbd> record.</li>
+      </ul>
+    </section>
+  </main>
+  <footer>Free and open source. No account, no API keys, no server.</footer>
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

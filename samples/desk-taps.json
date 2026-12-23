@@ -1,0 +1,255 @@
+{
+  "synthetic": true,
+  "note": "Synthetic stand-in made with tools/make-sample-clip.mjs (modal synthesis), not a microphone recording. Replace with a real recording saved from the app.",
+  "sampleRate": 44100,
+  "objects": [
+    "mug",
+    "notebook",
+    "laptop"
+  ],
+  "drums": {
+    "mug": "kick",
+    "notebook": "snare",
+    "laptop": "hat"
+  },
+  "bpm": 100,
+  "teachEnd": 8.75,
+  "playStart": 9.95,
+  "taps": [
+    {
+      "t": 0.5,
+      "object": "mug",
+      "part": "teach"
+    },
+    {
+      "t": 1.05,
+      "object": "mug",
+      "part": "teach"
+    },
+    {
+      "t": 1.6,
+      "object": "mug",
+      "part": "teach"
+    },
+    {
+      "t": 2.15,
+      "object": "mug",
+      "part": "teach"
+    },
+    {
+      "t": 2.7,
+      "object": "mug",
+      "part": "teach"
+    },
+    {
+      "t": 3.25,
+      "object": "notebook",
+      "part": "teach"
+    },
+    {
+      "t": 3.8,
+      "object": "notebook",
+      "part": "teach"
+    },
+    {
+      "t": 4.35,
+      "object": "notebook",
+      "part": "teach"
+    },
+    {
+      "t": 4.9,
+      "object": "notebook",
+      "part": "teach"
+    },
+    {
+      "t": 5.45,
+      "object": "notebook",
+      "part": "teach"
+    },
+    {
+      "t": 6,
+      "object": "laptop",
+      "part": "teach"
+    },
+    {
+      "t": 6.55,
+      "object": "laptop",
+      "part": "teach"
+    },
+    {
+      "t": 7.1,
+      "object": "laptop",
+      "part": "teach"
+    },
+    {
+      "t": 7.65,
+      "object": "laptop",
+      "part": "teach"
+    },
+    {
+      "t": 8.2,
+      "object": "laptop",
+      "part": "teach"
+    },
+    {
+      "t": 9.9321,
+      "object": "mug",
+      "part": "play"
+    },
+    {
+      "t": 10.2543,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 10.5363,
+      "object": "notebook",
+      "part": "play"
+    },
+    {
+      "t": 10.8591,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 11.1462,
+      "object": "mug",
+      "part": "play"
+    },
+    {
+      "t": 11.4379,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 11.7555,
+      "object": "notebook",
+      "part": "play"
+    },
+    {
+      "t": 12.0337,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 12.3326,
+      "object": "mug",
+      "part": "play"
+    },
+    {
+      "t": 12.6632,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 12.9367,
+      "object": "notebook",
+      "part": "play"
+    },
+    {
+      "t": 13.2328,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 13.5506,
+      "object": "mug",
+      "part": "play"
+    },
+    {
+      "t": 13.8571,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 14.1547,
+      "object": "notebook",
+      "part": "play"
+    },
+    {
+      "t": 14.4607,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 14.7492,
+      "object": "mug",
+      "part": "play"
+    },
+    {
+      "t": 15.0506,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 15.3406,
+      "object": "notebook",
+      "part": "play"
+    },
+    {
+      "t": 15.6458,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 15.9403,
+      "object": "mug",
+      "part": "play"
+    },
+    {
+      "t": 16.2335,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 16.5675,
+      "object": "notebook",
+      "part": "play"
+    },
+    {
+      "t": 16.8521,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 17.1581,
+      "object": "mug",
+      "part": "play"
+    },
+    {
+      "t": 17.4349,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 17.7402,
+      "object": "notebook",
+      "part": "play"
+    },
+    {
+      "t": 18.0561,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 18.3461,
+      "object": "mug",
+      "part": "play"
+    },
+    {
+      "t": 18.6473,
+      "object": "laptop",
+      "part": "play"
+    },
+    {
+      "t": 18.961,
+      "object": "notebook",
+      "part": "play"
+    },
+    {
+      "t": 19.2553,
+      "object": "laptop",
+      "part": "play"
+    }
+  ]
+}
