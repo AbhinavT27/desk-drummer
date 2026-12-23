@@ -9,7 +9,7 @@ export const MIN_BPM = 50;
 export const MAX_BPM = 200;
 
 export function emptyPattern(bpm = 96, kit = '808') {
-  return { bpm, kit, layers: [] };
+  return { bpm, kit, band: { style: 'lofi', key: null }, layers: [] };
 }
 
 export function clampBpm(bpm) {

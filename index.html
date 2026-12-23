@@ -20,6 +20,7 @@
     <div class="start" id="start">
       <button id="btnSample" class="big primary">▶ Try the sample <small>no mic needed</small></button>
       <button id="btnMic" class="big">🎤 Use my mic</button>
+      <button id="btnShow" class="big ghost" title="Full-screen view with live visuals (key F)">⛶ Show mode</button>
     </div>
   </header>
 
@@ -38,6 +39,7 @@
       <div class="pads" id="pads"></div>
       <div class="teach-tools">
         <span id="separation" class="pill muted">not taught yet</span>
+        <button id="btnAddObject" class="small">+ Add object</button>
         <label class="toggle"><input type="checkbox" id="headphones" /> I'm wearing headphones</label>
         <button id="btnReteachAll" class="small" disabled>Reteach all</button>
         <button id="btnSaveSample" class="small" disabled title="Downloads your teach taps as a WAV plus labels, to replace the sample clip">Save my taps as the sample</button>
@@ -56,7 +58,13 @@
         <input id="bpmSlider" type="range" min="50" max="200" value="96" aria-label="Tempo" />
         <label class="toggle"><input type="checkbox" id="metronome" checked /> click</label>
       </div>
-      <canvas id="grid" height="120" aria-label="Loop grid"></canvas>
+      <div class="row band">
+        <label>Backing band <select id="bandStyle" aria-label="Backing band style"></select></label>
+        <label>Key <select id="bandKey" aria-label="Key"></select></label>
+        <span id="chord" class="chord"></span>
+        <span class="hint">The bass plays where your kicks are, and the chords answer your snares and claps.</span>
+      </div>
+      <canvas id="grid" height="160" aria-label="Loop grid"></canvas>
       <div id="recStatus" class="rec-status" aria-live="polite"></div>
       <ol id="layers" class="layers"></ol>
       <div class="row export">
@@ -75,10 +83,15 @@
         <li><b>Headphones help.</b> Without them, it ignores taps for a moment after each drum so the speakers don't set it off. Tick the box above when you're wearing them.</li>
         <li><b>Latency is real.</b> It waits about 20 ms to hear enough of each tap to tell your objects apart, then your speakers add their own delay. The meter shows the total it can measure; the mic adds a little more that browsers can't report.</li>
         <li><b>The sample clip is synthetic.</b> It was made with sound synthesis, not a microphone, so the page works for anyone. Real desks are messier.</li>
-        <li>Keys: <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> play the pads, <kbd>Space</kbd> play/stop, <kbd>R</kbd> record.</li>
+        <li><b>The shapes on each pad are sound fingerprints:</b> the average of what it heard from each object while you taught it. When you tap, the white outline is that tap's fingerprint, so you can see why it picked what it picked.</li>
+        <li>Keys: <kbd>1</kbd>–<kbd>6</kbd> play the pads, <kbd>Space</kbd> play/stop, <kbd>R</kbd> record, <kbd>F</kbd> show mode.</li>
       </ul>
     </section>
   </main>
+  <div id="showMode" class="show" hidden>
+    <canvas id="showCanvas" aria-label="Show mode: live visuals of your taps and the loop"></canvas>
+    <button id="btnShowExit" class="small show-exit">✕ Exit</button>
+  </div>
   <footer>Free and open source. No account, no API keys, no server.</footer>
   <script type="module" src="src/app.js"></script>
 </body>

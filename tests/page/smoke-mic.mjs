@@ -11,7 +11,9 @@ window.addEventListener('error', (e) => errors.push(e.message));
 for (const k of ['window', 'document', 'location', 'history', 'localStorage', 'HTMLElement', 'Blob', 'Event', 'KeyboardEvent']) globalThis[k] = window[k] ?? globalThis[k];
 Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
 globalThis.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 16);
-window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {}, set: () => true });
+globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+const fakeCtx2d = () => { const p = new Proxy(function () {}, { get: (t, k) => (k === 'canvas' ? {} : p), set: () => true, apply: () => p }); return p; };
+window.HTMLCanvasElement.prototype.getContext = () => fakeCtx2d();
 const downloads = [];
 globalThis.URL.createObjectURL = (b) => { downloads.push(b); return 'blob:x'; };
 globalThis.URL.revokeObjectURL = () => {};
@@ -32,6 +34,7 @@ class Ctx {
   createBuffer(ch, len, sr) { const d = new Float32Array(len); return { length: len, sampleRate: sr, copyToChannel(s) { d.set(s); }, getChannelData() { return d; } }; }
   createBufferSource() { const n = new N(); n.start = (t) => starts.push({ buffer: n.buffer, t }); n.stop = () => {}; return n; }
   resume() {}
+  createAnalyser() { const n = new N(); n.fftSize = 1024; n.getFloatTimeDomainData = (a) => a.fill(0); return n; }
   createMediaStreamSource() { return new N(); }
   async decodeAudioData(ab) { const { decodeWav } = await import(ROOT + 'src/wav.js'); const w = decodeWav(new Uint8Array(ab)); const b = this.createBuffer(1, w.samples.length, w.sampleRate); b.copyToChannel(w.samples); return b; }
 }
@@ -79,5 +82,17 @@ const { event } = pairs.find((p) => p.tap.part === 'play');
 det.port.onmessage({ data: { type: 'tap', time: state.ctx.currentTime, readyTime: state.ctx.currentTime, peak: event.peak, frame: event.frame } });
 check(posted.filter((m) => m.type === 'suppress').length === before, 'no speaker guard with headphones on');
 check(JSON.parse(localStorage.getItem('deskDrummer.v1')).clf.examples.length === 15, 'teach taps saved in this browser');
+// a 4th object: the app asks for 5 taps on it, and pads go up to 6
+$('btnAddObject').click(); await sleep(50);
+check(state.objects.length === 4 && state.teaching === state.objects[3].id, 'adding an object starts teaching it: ' + state.objects[3].name);
+const teachFive = (obj) => { for (const { event } of pairs.filter((p) => p.tap.part === 'play' && p.tap.object === obj).slice(0, 5)) det.port.onmessage({ data: { type: 'tap', time: state.ctx.currentTime, readyTime: state.ctx.currentTime, peak: event.peak, frame: event.frame } }); };
+teachFive('mug');
+check(state.clf.count(state.objects[3].id) === 5 && state.teaching === null, 'fourth object taught');
+$('btnAddObject').click(); await sleep(20); teachFive('notebook');
+$('btnAddObject').click(); await sleep(20); teachFive('laptop');
+check(state.objects.length === 6 && $('btnAddObject').disabled === true, 'up to 6 objects, then the add button turns off');
+document.querySelectorAll('.pad .remove')[2].click();
+check(state.objects.length === 5, 'an added object can be removed');
+check(document.querySelectorAll('.pad').length === 5 && document.querySelectorAll('.pad .flower').length === 5, 'pads and fingerprint drawings rebuild');
 check(errors.length === 0, 'no uncaught errors ' + errors.join('; '));
 process.exit(process.exitCode || 0);

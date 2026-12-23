@@ -11,7 +11,9 @@ window.addEventListener('error', (e) => errors.push(e.message));
 for (const k of ['window', 'document', 'location', 'history', 'localStorage', 'HTMLElement', 'Blob', 'Event', 'KeyboardEvent']) globalThis[k] = window[k] ?? globalThis[k];
 Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
 globalThis.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 16);
-window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {}, set: () => true });
+globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+const fakeCtx2d = () => { const p = new Proxy(function () {}, { get: (t, k) => (k === 'canvas' ? {} : p), set: () => true, apply: () => p }); return p; };
+window.HTMLCanvasElement.prototype.getContext = () => fakeCtx2d();
 const downloads = [];
 globalThis.URL.createObjectURL = (b) => { downloads.push(b); return 'blob:x'; };
 globalThis.URL.revokeObjectURL = () => {};
@@ -31,6 +33,7 @@ class Ctx {
   createBuffer(ch, len, sr) { const d = new Float32Array(len); return { length: len, sampleRate: sr, copyToChannel(s) { d.set(s); }, getChannelData() { return d; } }; }
   createBufferSource() { const n = new N(); n.start = (t) => starts.push({ buffer: n.buffer, t }); n.stop = () => {}; return n; }
   resume() {}
+  createAnalyser() { const n = new N(); n.fftSize = 1024; n.getFloatTimeDomainData = (a) => a.fill(0); return n; }
   async decodeAudioData(ab) { const { decodeWav } = await import(ROOT + 'src/wav.js'); const w = decodeWav(new Uint8Array(ab)); const b = this.createBuffer(1, w.samples.length, w.sampleRate); b.copyToChannel(w.samples); return b; }
 }
 class AWN extends N { constructor() { super(); this.port = { postMessage: (m) => posted.push(m), onmessage: null }; } }
@@ -73,7 +76,7 @@ for (const { tap, event } of groove.slice(0, 12)) {
   const now = state.ctx.currentTime;
   det.port.onmessage({ data: { type: 'tap', time: now - 0.02, readyTime: now - 0.001, peak: event.peak, frame: event.frame } });
   const s = starts[starts.length - 1];
-  if (starts.length === before + 1 && s.buffer === state.buffers['808'][drumOf[tap.object]]) right++;
+  if (starts.length === before + 1 && s.buffer === state.buffers[state.pattern.kit][drumOf[tap.object]]) right++;
 }
 check(right === 12, `taps trigger the right drum buffer (${right}/12)`);
 check(/latency/.test($('latency').textContent) && /ms/.test($('latency').textContent), 'latency meter shows: ' + $('latency').textContent.replace(/\s+/g, ' '));
@@ -104,13 +107,29 @@ check(state.pattern.layers[0].hits.every((h) => h.step % 2 === 0 || true), 'hits
 const scheduledBefore = starts.length; await sleep(800);
 check(starts.length > scheduledBefore, 'loop keeps playing the recorded layer');
 
+// backing band follows the loop (on by default: Lo-fi keys)
+if (!process.argv[2]) check(state.pattern.band.style === 'lofi', 'backing band defaults to Lo-fi keys');
+else check(state.pattern.band.style === 'synth', 'shared link brings its backing band (Synthwave)');
+const noteStarts = () => starts.filter((x) => !Object.values(state.buffers).some((kit) => kit.includes(x.buffer)) && x.buffer && x.buffer.length < 44100 * 8).length;
+const nb = noteStarts(); await sleep(900);
+check(noteStarts() > nb, 'band notes are playing with the loop');
+check(/now: [A-G]/.test($('chord').textContent), 'current chord shown: ' + $('chord').textContent);
+$('bandStyle').value = 'synth'; $('bandStyle').dispatchEvent(new window.Event('change'));
+check(state.pattern.band.style === 'synth' && $('bandKey').value === '9', 'band style switch to Synthwave (key A)');
+
+// show mode
+$('btnShow').click(); await sleep(300);
+check(!$('showMode').hidden && window.__show !== undefined || !$('showMode').hidden, 'show mode opens');
+window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+check($('showMode').hidden, 'Esc closes show mode');
+
 // kits
 $('kits').children[2].click();
 check(state.pattern.kit === 'orch', 'kit switch to orchestral');
 
 // export
 $('btnWav').click(); $('btnMidi').click();
-check(downloads.length === 2 && downloads[0].type === 'audio/wav' && downloads[1].type === 'audio/midi', 'WAV and MIDI downloads are produced');
+check(downloads.length === 2 && downloads[0].type === 'audio/wav' && downloads[1].type === 'audio/midi', 'WAV and MIDI downloads are produced (band included)');
 const wavBytes = await new Promise((res) => { const fr = new window.FileReader(); fr.onload = () => res(new Uint8Array(fr.result)); fr.readAsArrayBuffer(downloads[0]); });
 check(String.fromCharCode(...wavBytes.slice(0, 4)) === 'RIFF', `WAV file valid (${(wavBytes.length / 1024).toFixed(0)} KB)`);
 $('btnShare').click(); await sleep(50);

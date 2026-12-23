@@ -78,7 +78,7 @@ h2 small { font-weight: 500; color: var(--muted); font-size: 14px; }
 .bpm { color: var(--muted); font-size: 14px; }
 .bpm input { width: 64px; font: inherit; color: var(--cream); background: #0f1a36; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
 #bpmSlider { flex: 1; min-width: 120px; accent-color: var(--coral); }
-#grid { width: 100%; height: 120px; display: block; background: #0d1730; border-radius: 12px; }
+#grid { width: 100%; height: 160px; display: block; background: #0d1730; border-radius: 12px; }
 .rec-status { min-height: 1.4em; margin: 8px 0; color: var(--orange); font-weight: 600; }
 .layers { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 6px; }
 .layers li { display: flex; gap: 10px; align-items: center; padding: 6px 10px; background: #0f1a36; border-radius: 10px; font-size: 14px; }
@@ -92,3 +92,17 @@ h2 small { font-weight: 500; color: var(--muted); font-size: 14px; }
 .notes b { color: var(--cream); }
 kbd { font: 12px ui-monospace, monospace; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); background: #0f1a36; color: var(--cream); }
 footer { text-align: center; color: var(--muted); font-size: 13px; padding: 10px 0 30px; }
+
+.pad-body { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+.pad-body .drumbtn { margin-top: 0; flex: 1; }
+.pad .flower { width: 72px; height: 72px; flex: none; }
+.pad header .remove { padding: 2px 8px; }
+.pads { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.band { justify-content: flex-start; margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+.band select { font: inherit; color: var(--cream); background: #0f1a36; border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px; margin-left: 4px; }
+.band .chord { color: var(--cream); font-weight: 700; min-width: 80px; }
+.band .hint { flex-basis: 100%; font-size: 13px; }
+.show { position: fixed; inset: 0; z-index: 50; background: #0b1226; }
+.show canvas { width: 100%; height: 100%; display: block; }
+.show-exit { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); opacity: .6; }
+.show-exit:hover { opacity: 1; }

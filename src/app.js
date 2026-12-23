@@ -2,17 +2,25 @@
 import { extractFeatures } from './dsp.js';
 import { teachFromClip } from './train.js';
 import { TapClassifier } from './classifier.js';
-import { DRUMS, KITS, KIT_IDS, getDrum, velocityGain, renderPattern } from './synth.js';
+import { DRUMS, KITS, KIT_IDS, getDrum, getNote, INST_GAIN, velocityGain, renderPattern } from './synth.js';
 import { emptyPattern, newLayer, addHit, quantize, timingError, clampBpm, stepSeconds, TOTAL_STEPS, MAX_LAYERS, totalHits } from './pattern.js';
 import { patternToMidi } from './midi.js';
+import { BAND_STYLES, BAND_IDS, KEYS, bandEvents, chordNameAt } from './band.js';
+import { Show, drawFlower, fingerprints, DRUM_COLORS as SHOW_COLORS } from './show.js';
 import { encodeWav } from './wav.js';
 import { encodePattern, decodePattern } from './share.js';
 
 const TEACH_TAPS = 5;
 const STORE_KEY = 'deskDrummer.v1';
 const LAYER_COLORS = ['#ff6b57', '#ffa630', '#6cb8ff', '#5ce1b9'];
-const DRUM_COLORS = { kick: '#ff6b57', snare: '#ffa630', hat: '#6cb8ff' };
-const DRUM_LABEL = { kick: 'Kick', snare: 'Snare', hat: 'Hi-hat' };
+const DRUM_COLORS = Object.fromEntries(DRUMS.map((d, i) => [d, SHOW_COLORS[i]]));
+const DRUM_LABEL = { kick: 'Kick', snare: 'Snare', hat: 'Hi-hat', clap: 'Clap', tom: 'Tom', crash: 'Crash' };
+const MAX_OBJECTS = 6;
+const EXTRA_OBJECTS = [
+  { name: 'Water bottle', drum: 4 },
+  { name: 'Desk', drum: 3 },
+  { name: 'Keys', drum: 5 },
+];
 const $ = (id) => document.getElementById(id);
 
 const DEFAULT_OBJECTS = [
@@ -46,7 +54,7 @@ function save() {
     localStorage.setItem(STORE_KEY, JSON.stringify({
       objects: state.objects, clf: state.clf.toJSON(), peakRef: state.peakRef.mic,
       headphones: state.headphones, metronome: state.metronome,
-      pattern: { bpm: state.pattern.bpm, kit: state.pattern.kit, layers: state.pattern.layers.map(({ hits, muted }) => ({ hits, muted })) },
+      pattern: { bpm: state.pattern.bpm, kit: state.pattern.kit, band: state.pattern.band, layers: state.pattern.layers.map(({ hits, muted }) => ({ hits, muted })) },
     }));
   } catch { /* private mode or full: ignore */ }
 }
@@ -55,19 +63,27 @@ function load() {
     const raw = localStorage.getItem(STORE_KEY);
     if (!raw) return;
     const d = JSON.parse(raw);
-    if (Array.isArray(d.objects) && d.objects.length === 3) state.objects = d.objects.map((o, i) => ({ ...DEFAULT_OBJECTS[i], ...o }));
+    if (Array.isArray(d.objects) && d.objects.length >= 3 && d.objects.length <= MAX_OBJECTS) {
+      state.objects = d.objects.map((o, i) => ({ ...(DEFAULT_OBJECTS[i] || {}), ...o, drum: Math.max(0, Math.min(DRUMS.length - 1, o.drum | 0)) }));
+    }
     if (d.clf) state.clf = TapClassifier.fromJSON(d.clf);
     if (d.peakRef) state.peakRef.mic = d.peakRef;
     state.headphones = !!d.headphones;
     state.metronome = d.metronome !== false;
     if (d.pattern && Array.isArray(d.pattern.layers)) {
-      state.pattern = { bpm: clampBpm(d.pattern.bpm), kit: KITS[d.pattern.kit] ? d.pattern.kit : '808', layers: d.pattern.layers.slice(0, MAX_LAYERS) };
+      state.pattern = {
+        bpm: clampBpm(d.pattern.bpm), kit: KITS[d.pattern.kit] ? d.pattern.kit : '808',
+        band: d.pattern.band && BAND_STYLES[d.pattern.band.style] ? d.pattern.band : { style: 'lofi', key: null },
+        layers: d.pattern.layers.slice(0, MAX_LAYERS),
+      };
     }
   } catch { /* corrupt: start fresh */ }
 }
 
 const activeClf = () => (state.mode === 'sample' ? state.sampleClf : state.clf);
-const isTrained = (clf = activeClf()) => !!clf && state.objects.every((o) => clf.count(o.id) >= TEACH_TAPS);
+const SAMPLE_OBJECTS = ['mug', 'notebook', 'laptop'];
+const neededObjects = () => (state.mode === 'sample' ? state.objects.filter((o) => SAMPLE_OBJECTS.includes(o.id)) : state.objects);
+const isTrained = (clf = activeClf()) => !!clf && neededObjects().every((o) => clf.count(o.id) >= TEACH_TAPS);
 
 // ---------- audio ----------
 async function ensureAudio() {
@@ -93,7 +109,10 @@ async function ensureAudio() {
   master.connect(comp).connect(ctx.destination);
   const inputGain = ctx.createGain();
   inputGain.connect(detector);
-  Object.assign(state, { ctx, detector, master, inputGain });
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 1024;
+  inputGain.connect(analyser);
+  Object.assign(state, { ctx, detector, master, inputGain, analyser });
   if (ctx.state !== 'running') await ctx.resume();
   return ctx;
 }
@@ -119,7 +138,7 @@ function guard(when, length = 0.13) {
   state.detector.port.postMessage({ type: 'suppress', from, to: from + length + 0.03 });
 }
 
-function playDrum(drum, vel = 0.8, when = 0) {
+function playDrum(drum, vel = 0.8, when = 0, info = {}) {
   const ctx = state.ctx;
   if (!ctx) return;
   const t = Math.max(when, ctx.currentTime);
@@ -130,7 +149,31 @@ function playDrum(drum, vel = 0.8, when = 0) {
   src.start(t);
   guard(t);
   const delayMs = Math.max(0, (t - ctx.currentTime + outLatency()) * 1000);
-  setTimeout(() => flashDrum(drum), delayMs);
+  const objectId = info.objectId ?? state.objects.find((o) => o.drum === drum)?.id;
+  setTimeout(() => { flashDrum(drum); show.hit(drum, vel, { ...info, objectId }); }, delayMs);
+}
+
+const noteBuffers = new Map();
+function playBand(ev, when) {
+  const ctx = state.ctx;
+  const sp = stepSeconds(state.pattern.bpm);
+  for (const n of ev.notes) {
+    const key = `${ev.inst}|${n}|${ev.dur}|${state.pattern.bpm}`;
+    let buf = noteBuffers.get(key);
+    if (!buf) {
+      const data = getNote(ev.inst, n, ev.dur * sp, ctx.sampleRate);
+      buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
+      buf.copyToChannel(data, 0);
+      if (noteBuffers.size > 300) noteBuffers.clear();
+      noteBuffers.set(key, buf);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain(); g.gain.value = (INST_GAIN[ev.inst] || 0.2) * ev.vel;
+    src.connect(g).connect(state.master);
+    src.start(when);
+  }
+  if (ev.inst !== 'pad') guard(when, 0.06);
 }
 
 let clickBuf = null;
@@ -214,8 +257,14 @@ async function startSample() {
     const tapsVol = ctx.createGain(); tapsVol.gain.value = 0.35; // you hear the taps quietly
     src.connect(state.inputGain);
     src.connect(tapsVol).connect(ctx.destination);
-    src.start(ctx.currentTime + 0.05, src.loopStart);
+    const t0 = ctx.currentTime + 0.05;
+    src.start(t0, src.loopStart);
     state.sampleSource = src;
+    // Lock the looper to the clip's groove so the band and recordings land in time with it.
+    if (!state.pattern.layers.length && !state.transport.playing) {
+      state.pattern.bpm = labels.bpm;
+      startTransport(false, t0 + (labels.playStart - src.loopStart));
+    }
     banner('');
     setGuide(`Sample mode: a recorded tap clip is playing (made with sound synthesis, not a real desk). It already learned the clip's 15 teach taps, so every tap now plays a drum. Press <b>Record</b> to loop it, or <b>Use my mic</b> to teach your own desk.`);
     renderAll();
@@ -259,7 +308,8 @@ function teachTap(ev, features) {
   state.clf.add(o.id, features);
   (state.peaks ||= []).push(ev.peak);
   if (state.rawRec) state.rawRec.taps.push({ t: ev.time, object: o.id });
-  playDrum(o.drum, 0.7);
+  playDrum(o.drum, 0.7, 0, { objectId: o.id, live: true });
+  drawPadFlower(o.id, features);
   if (state.clf.count(o.id) >= TEACH_TAPS) {
     const next = state.objects.find((x) => state.clf.count(x.id) < TEACH_TAPS);
     state.teaching = next ? next.id : null;
@@ -298,10 +348,12 @@ function onDetectorMessage(e) {
   if (!r) return;
   const obj = state.objects.find((o) => o.id === r.label);
   showConfidence(r);
+  show.tap(features, r);
+  drawPadFlower(r.label, features);
   if (r.unknown || !obj) return;
   const ref = state.peakRef[state.mode] || 0.2;
   const vel = Math.max(0.15, Math.min(1, 0.8 * Math.pow(m.peak / ref, 0.6)));
-  playDrum(obj.drum, vel);
+  playDrum(obj.drum, vel, 0, { objectId: obj.id, live: true });
   recordHit(m.time, obj.drum, vel);
   const page = (performance.now() - t0) / 1000;
   const waited = state.ctx.currentTime - m.time;
@@ -313,12 +365,13 @@ function onDetectorMessage(e) {
 // ---------- looper ----------
 function stepTime(abs) { return state.transport.start + abs * stepSeconds(state.pattern.bpm); }
 
-function startTransport(countIn = false) {
+function startTransport(countIn = false, startAt = null) {
   const tr = state.transport;
   if (tr.playing) return;
-  const now = state.ctx.currentTime + 0.08;
+  const now = startAt ?? state.ctx.currentTime + 0.08;
   tr.abs = countIn ? -16 : 0;
   tr.start = now - tr.abs * stepSeconds(state.pattern.bpm);
+  tr.bandCache = null;
   tr.playing = true;
   tr.timer = setInterval(schedule, 25);
   schedule();
@@ -346,6 +399,10 @@ function schedule() {
     const counting = tr.rec && tr.abs < tr.rec.startAbs;
     const recordingNow = tr.rec && tr.abs >= tr.rec.startAbs && tr.abs < tr.rec.startAbs + TOTAL_STEPS;
     if (s % 4 === 0 && (counting || (recordingNow && state.metronome))) click(when, s % 16 === 0);
+    if (tr.abs >= 0 && state.pattern.band?.style !== 'off') {
+      if (s === 0 || !tr.bandCache) tr.bandCache = bandEvents(state.pattern, state.pattern.band);
+      for (const ev of tr.bandCache) if (ev.step === s) playBand(ev, when);
+    }
     if (tr.abs >= 0) {
       for (const layer of state.pattern.layers) {
         if (layer.muted || (layer.livePass !== undefined && pass < layer.livePass)) continue;
@@ -355,6 +412,8 @@ function schedule() {
     tr.abs++;
   }
   if (tr.rec && ctx.currentTime > tr.rec.end + 0.15) finishRecording(false);
+  const chord = currentChord();
+  if (chord !== tr.lastChord) { tr.lastChord = chord; renderChord(); }
 }
 
 function startRecording() {
@@ -383,6 +442,7 @@ function recordHit(time, drum, vel) {
   const step = quantize(time, rec.start, state.pattern.bpm);
   if (step === null) return;
   addHit(rec.layer, step, drum, vel);
+  state.transport.bandCache = null;
   rec.errors.push(Math.abs(timingError(time, rec.start, state.pattern.bpm)));
   renderLayers();
 }
@@ -399,6 +459,7 @@ function finishRecording(stopped) {
     const avg = rec.errors.reduce((a, b) => a + b, 0) / rec.errors.length;
     $('recStatus').textContent = `Layer ${state.pattern.layers.indexOf(rec.layer) + 1}: ${rec.layer.hits.length} hits snapped to the beat (you were off by ${avg.toFixed(0)} ms on average).`;
   }
+  state.transport.bandCache = null;
   save();
   renderAll();
 }
@@ -412,9 +473,9 @@ function download(bytes, name, type) {
 }
 function exportWav() {
   const sr = 44100;
-  download(encodeWav(renderPattern(state.pattern, { sampleRate: sr }), sr), `desk-drummer-${state.pattern.kit}-${state.pattern.bpm}bpm.wav`, 'audio/wav');
+  download(encodeWav(renderPattern(state.pattern, { sampleRate: sr, bandEvents: bandEvents(state.pattern, state.pattern.band) }), sr), `desk-drummer-${state.pattern.kit}-${state.pattern.bpm}bpm.wav`, 'audio/wav');
 }
-function exportMidi() { download(patternToMidi(state.pattern), `desk-drummer-${state.pattern.bpm}bpm.mid`, 'audio/midi'); }
+function exportMidi() { download(patternToMidi(state.pattern, { bandEvents: bandEvents(state.pattern, state.pattern.band) }), `desk-drummer-${state.pattern.bpm}bpm.mid`, 'audio/midi'); }
 async function shareLink() {
   const url = `${location.origin}${location.pathname}#b=${encodePattern(state.pattern)}`;
   history.replaceState(null, '', url);
@@ -454,28 +515,35 @@ function banner(text, error = false) {
 
 function renderPads() {
   const wrap = $('pads');
-  if (!wrap.children.length) {
+  if (wrap.children.length !== state.objects.length || wrap.dataset.ids !== state.objects.map((o) => o.id).join(',')) {
+    wrap.dataset.ids = state.objects.map((o) => o.id).join(',');
     wrap.innerHTML = state.objects.map((o, i) => `
       <div class="pad" data-i="${i}">
         <div class="flash"></div>
         <header>
           <input class="name" aria-label="Object name" maxlength="20" />
           <select aria-label="Drum">${DRUMS.map((d, k) => `<option value="${k}">${DRUM_LABEL[d]}</option>`).join('')}</select>
+          ${i >= 3 ? '<button class="small ghost remove" title="Remove this object" aria-label="Remove this object">✕</button>' : ''}
         </header>
-        <button class="drumbtn" title="Play this drum (key ${i + 1})"></button>
+        <div class="pad-body">
+          <button class="drumbtn" title="Play this drum (key ${i + 1})"></button>
+          <canvas class="flower" width="72" height="72" title="This object's sound fingerprint"></canvas>
+        </div>
         <div class="dots">${'<i></i>'.repeat(TEACH_TAPS)}<button class="small teach">Teach</button></div>
         <div class="conf"><span></span></div>
         <div class="conf-label">&nbsp;</div>
       </div>`).join('');
     wrap.querySelectorAll('.pad').forEach((el) => {
       const i = +el.dataset.i;
-      el.querySelector('.name').addEventListener('change', (e) => { state.objects[i].name = e.target.value.trim() || DEFAULT_OBJECTS[i].name; save(); renderAll(); });
+      el.querySelector('.name').addEventListener('change', (e) => { state.objects[i].name = e.target.value.trim() || state.objects[i].name; save(); renderAll(); });
       el.querySelector('select').addEventListener('change', (e) => { state.objects[i].drum = +e.target.value; save(); renderAll(); });
-      el.querySelector('.drumbtn').addEventListener('click', async () => { await ensureAudio(); playDrum(state.objects[i].drum, 0.85); });
+      el.querySelector('.drumbtn').addEventListener('click', async () => { await ensureAudio(); playDrum(state.objects[i].drum, 0.85, 0, { objectId: state.objects[i].id, live: true }); });
       el.querySelector('.teach').addEventListener('click', () => startTeach(false, state.objects[i].id));
+      el.querySelector('.remove')?.addEventListener('click', () => removeObject(i));
     });
   }
   const clf = activeClf();
+  const fps = fingerprints(clf);
   wrap.querySelectorAll('.pad').forEach((el) => {
     const o = state.objects[+el.dataset.i];
     const drum = DRUMS[o.drum];
@@ -490,7 +558,48 @@ function renderPads() {
     const tb = el.querySelector('.teach');
     tb.disabled = state.mode !== 'mic';
     tb.textContent = c >= TEACH_TAPS ? 'Reteach' : 'Teach';
+    paintFlower(el.querySelector('.flower'), fps[o.id], null, DRUM_COLORS[drum]);
   });
+  $('btnAddObject').disabled = state.objects.length >= MAX_OBJECTS || !!state.teaching;
+}
+
+function paintFlower(cv, avg, live, color) {
+  if (!cv) return;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, cv.width, cv.height);
+  if (avg) drawFlower(g, avg, 36, 36, 32, color, { alpha: 0.9 });
+  else { g.strokeStyle = color; g.globalAlpha = 0.5; g.setLineDash([3, 5]); g.beginPath(); g.arc(36, 36, 20, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
+  if (live) drawFlower(g, live, 36, 36, 32, '#fff4e0', { alpha: 0.9, fill: false, width: 1.5 });
+}
+
+function drawPadFlower(objectId, features) {
+  const i = state.objects.findIndex((o) => o.id === objectId);
+  const el = document.querySelectorAll('.pad')[i];
+  if (!el || !features) return;
+  const o = state.objects[i];
+  paintFlower(el.querySelector('.flower'), fingerprints(activeClf())[o.id], Array.from(features).slice(0, 20), DRUM_COLORS[DRUMS[o.drum]]);
+}
+
+function addObject() {
+  if (state.objects.length >= MAX_OBJECTS) return;
+  const used = new Set(state.objects.map((o) => o.name));
+  const pick = EXTRA_OBJECTS.find((x) => !used.has(x.name)) || { name: `Object ${state.objects.length + 1}`, drum: 3 };
+  let n = state.objects.length + 1;
+  while (state.objects.some((o) => o.id === `obj${n}`)) n++;
+  const o = { id: `obj${n}`, name: pick.name, drum: pick.drum };
+  state.objects.push(o);
+  save();
+  renderAll();
+  if (state.mode === 'mic') startTeach(false, o.id);
+  else setGuide(`Added <b>${esc(o.name)}</b>. Press <b>Use my mic</b> to teach it.`);
+}
+
+function removeObject(i) {
+  if (i < 3 || state.teaching) return;
+  const [o] = state.objects.splice(i, 1);
+  state.clf.clear(o.id);
+  save();
+  renderAll();
 }
 
 function flashDrum(drum) {
@@ -542,7 +651,7 @@ function renderLatency() {
 function renderControls() {
   const tr = state.transport;
   $('btnPlay').textContent = tr.playing ? '■ Stop' : '▶ Play';
-  $('btnPlay').disabled = !totalHits(state.pattern) && !tr.playing && !tr.rec;
+  $('btnPlay').disabled = !totalHits(state.pattern) && !tr.playing && !tr.rec && state.pattern.band?.style === 'off';
   const rb = $('btnRecord');
   rb.classList.toggle('on', !!tr.rec);
   rb.textContent = tr.rec ? '● Recording…' : `● Record layer ${Math.min(state.pattern.layers.length + 1, MAX_LAYERS)}`;
@@ -579,8 +688,8 @@ function drawGrid(playStep = -1) {
   const g = cv.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
-  const padL = 46, rowH = (h - 12) / 3, cw = (w - padL - 6) / TOTAL_STEPS;
-  g.font = '12px system-ui'; g.fillStyle = '#a8b3cf'; g.textBaseline = 'middle';
+  const padL = 50, rowH = (h - 12) / DRUMS.length, cw = (w - padL - 6) / TOTAL_STEPS;
+  g.font = '11px system-ui'; g.fillStyle = '#a8b3cf'; g.textBaseline = 'middle';
   DRUMS.forEach((d, r) => g.fillText(DRUM_LABEL[d], 6, 6 + rowH * r + rowH / 2));
   for (let s = 0; s < TOTAL_STEPS; s++) {
     const x = padL + s * cw;
@@ -591,8 +700,8 @@ function drawGrid(playStep = -1) {
     if (l.muted) g.globalAlpha = 0.25;
     g.fillStyle = LAYER_COLORS[li];
     for (const hit of l.hits) {
-      const x = padL + hit.step * cw + 1, y = 6 + rowH * hit.drum + rowH * (0.15 + li * 0.17);
-      g.fillRect(x, y, Math.max(2, cw - 2), rowH * 0.16 + hit.vel * rowH * 0.1);
+      const x = padL + hit.step * cw + 1, y = 6 + rowH * hit.drum + rowH * (0.12 + li * 0.2);
+      g.fillRect(x, y, Math.max(2, cw - 2), rowH * 0.18);
     }
     g.globalAlpha = 1;
   });
@@ -617,7 +726,55 @@ function renderKits() {
   $('kits').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { state.pattern.kit = b.dataset.kit; save(); renderControls(); }));
 }
 
-function renderAll() { renderPads(); renderSeparation(); renderControls(); renderLayers(); }
+function currentStepPos() {
+  const tr = state.transport;
+  if (!tr.playing || !state.ctx) return -1;
+  const pos = (state.ctx.currentTime - outLatency() - tr.start) / stepSeconds(state.pattern.bpm);
+  return pos >= 0 ? pos : -1;
+}
+function currentChord() {
+  const b = state.pattern.band;
+  if (!b || b.style === 'off') return '';
+  const pos = currentStepPos();
+  return chordNameAt(b, pos >= 0 ? Math.floor(pos) % TOTAL_STEPS : 0);
+}
+function renderChord() { $('chord').textContent = currentChord() ? `now: ${currentChord()}` : ''; }
+
+function renderBand() {
+  const b = state.pattern.band || { style: 'off' };
+  $('bandStyle').innerHTML = BAND_IDS.map((id) => `<option value="${id}">${BAND_STYLES[id].name}</option>`).join('');
+  $('bandStyle').value = b.style;
+  const key = b.key ?? BAND_STYLES[b.style]?.key ?? 0;
+  $('bandKey').innerHTML = KEYS.map((k, i) => `<option value="${i}">${k}</option>`).join('');
+  $('bandKey').value = String(key);
+  $('bandKey').disabled = b.style === 'off';
+  renderChord();
+}
+
+// ---------- show mode ----------
+const show = new Show(document.getElementById('showCanvas'), {
+  state: () => state,
+  objects: () => (state.mode === 'sample' ? neededObjects() : state.objects),
+  clf: () => activeClf(),
+  analyser: () => state.analyser,
+  chord: () => currentChord(),
+  stepPos: () => currentStepPos(),
+  kitName: () => KITS[state.pattern.kit].name,
+  latency: () => (state.latency.length ? Math.round((state.latency.reduce((a, x) => a + x.total, 0) / state.latency.length) * 1000) : null),
+});
+function openShow() {
+  const ov = $('showMode');
+  ov.hidden = false;
+  show.start();
+  ov.requestFullscreen?.().catch(() => {});
+}
+function closeShow() {
+  $('showMode').hidden = true;
+  show.stop();
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+}
+
+function renderAll() { renderPads(); renderSeparation(); renderControls(); renderLayers(); renderBand(); }
 
 // ---------- events ----------
 function setBpm(v) {
@@ -634,6 +791,13 @@ function setBpm(v) {
 
 function wire() {
   $('btnSample').addEventListener('click', startSample);
+  $('btnShow').addEventListener('click', openShow);
+  $('btnShowExit').addEventListener('click', closeShow);
+  $('showCanvas').addEventListener('click', async () => { await ensureAudio(); });
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && !$('showMode').hidden) closeShow(); });
+  $('btnAddObject').addEventListener('click', addObject);
+  $('bandStyle').addEventListener('change', (e) => { state.pattern.band = { style: e.target.value, key: null }; state.transport.bandCache = null; save(); renderBand(); });
+  $('bandKey').addEventListener('change', (e) => { state.pattern.band = { ...state.pattern.band, key: +e.target.value }; state.transport.bandCache = null; save(); renderBand(); });
   $('btnMic').addEventListener('click', startMic);
   $('btnPlay').addEventListener('click', async () => { await ensureAudio(); state.transport.playing ? stopTransport() : startTransport(false); });
   $('btnRecord').addEventListener('click', async () => { if (state.transport.rec) { finishRecording(true); return; } await ensureAudio(); startRecording(); });
@@ -652,11 +816,15 @@ function wire() {
     const i = +b.dataset.i;
     if (b.dataset.act === 'mute') state.pattern.layers[i].muted = !state.pattern.layers[i].muted;
     if (b.dataset.act === 'del') state.pattern.layers.splice(i, 1);
+    state.transport.bandCache = null;
     save(); renderAll();
   });
   window.addEventListener('keydown', async (e) => {
     if (e.target?.matches?.('input, select, textarea')) return;
-    if (['1', '2', '3'].includes(e.key)) { await ensureAudio(); playDrum(state.objects[+e.key - 1].drum, 0.85); }
+    const n = +e.key;
+    if (n >= 1 && n <= state.objects.length) { await ensureAudio(); const o = state.objects[n - 1]; playDrum(o.drum, 0.85, 0, { objectId: o.id, live: true }); }
+    else if (e.key === 'Escape' && !$('showMode').hidden) closeShow();
+    else if (e.key.toLowerCase() === 'f') { $('showMode').hidden ? openShow() : closeShow(); }
     else if (e.key === ' ') { e.preventDefault(); $('btnPlay').click(); }
     else if (e.key.toLowerCase() === 'r') $('btnRecord').click();
   });
@@ -668,7 +836,7 @@ function loadSharedBeat() {
   if (!m) return;
   try {
     const p = decodePattern(m[1]);
-    state.pattern = { ...p, layers: p.layers };
+    state.pattern = { ...p, band: p.band || { style: 'off', key: null }, layers: p.layers };
     banner(`Shared beat loaded (${totalHits(p)} hits, ${p.bpm} BPM, ${KITS[p.kit].name} kit). Press Play.`);
   } catch {
     banner('That share link is broken or from a newer version, so it was ignored.', true);

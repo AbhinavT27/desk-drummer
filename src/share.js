@@ -1,8 +1,8 @@
 // share.js: pack a beat into a short URL-safe string so a link can carry it. No server.
-import { KIT_IDS } from './synth.js';
+// v2 (current): 6 drums, backing band style and key. v1 links still open.
+import { KIT_IDS, DRUMS } from './synth.js';
+import { BAND_IDS, BAND_STYLES } from './band.js';
 import { MAX_LAYERS, TOTAL_STEPS, clampBpm } from './pattern.js';
-
-const VERSION = 1;
 
 function toB64Url(bytes) {
   let s = '';
@@ -16,22 +16,39 @@ function fromB64Url(str) {
 }
 
 export function encodePattern(p) {
-  const bytes = [VERSION, clampBpm(p.bpm), Math.max(0, KIT_IDS.indexOf(p.kit)), Math.min(MAX_LAYERS, p.layers.length)];
+  const band = p.band || { style: 'off' };
+  const styleIdx = Math.max(0, BAND_IDS.indexOf(band.style));
+  const key = band.key ?? BAND_STYLES[band.style]?.key ?? 0;
+  const bytes = [2, clampBpm(p.bpm), Math.max(0, KIT_IDS.indexOf(p.kit)), (styleIdx & 7) | ((key % 12) << 3), Math.min(MAX_LAYERS, p.layers.length)];
   for (const layer of p.layers.slice(0, MAX_LAYERS)) {
     const hits = layer.hits.slice(0, 127);
     bytes.push((layer.muted ? 0x80 : 0) | hits.length);
-    for (const h of hits) bytes.push(((h.step & 63) << 2) | (h.drum & 3), Math.max(1, Math.min(127, Math.round(h.vel * 127))));
+    for (const h of hits) {
+      const v = Math.max(1, Math.min(127, Math.round(h.vel * 127)));
+      const word = ((h.step & 63) << 10) | ((h.drum & 7) << 7) | v;
+      bytes.push(word >> 8, word & 255);
+    }
   }
   return toB64Url(bytes);
 }
 
 export function decodePattern(str) {
   const b = fromB64Url(String(str || ''));
-  if (b.length < 4 || b[0] !== VERSION) throw new Error('unknown beat format');
+  if (b.length < 4 || (b[0] !== 1 && b[0] !== 2)) throw new Error('unknown beat format');
+  const version = b[0];
   let i = 1;
   const bpm = clampBpm(b[i++]);
   const kit = KIT_IDS[b[i++]];
   if (!kit) throw new Error('unknown kit');
+  let band = { style: 'off' };
+  if (version === 2) {
+    const bb = b[i++];
+    const style = BAND_IDS[bb & 7];
+    const key = bb >> 3;
+    if (!style || key > 11) throw new Error('unknown band');
+    band = { style, key };
+  }
+  if (i >= b.length) throw new Error('beat is cut short');
   const n = b[i++];
   if (n > MAX_LAYERS) throw new Error('too many layers');
   const layers = [];
@@ -42,13 +59,14 @@ export function decodePattern(str) {
     const layer = { muted: !!(head & 0x80), hits: [] };
     for (let h = 0; h < count; h++) {
       if (i + 2 > b.length) throw new Error('beat is cut short');
-      const a = b[i++], v = b[i++];
-      const step = a >> 2, drum = a & 3;
-      if (step >= TOTAL_STEPS || drum > 2 || v < 1 || v > 127) throw new Error('bad hit');
+      let step, drum, v;
+      if (version === 1) { const a = b[i++]; v = b[i++]; step = a >> 2; drum = a & 3; }
+      else { const w = (b[i++] << 8) | b[i++]; step = w >> 10; drum = (w >> 7) & 7; v = w & 127; }
+      if (step >= TOTAL_STEPS || drum >= DRUMS.length || v < 1 || v > 127) throw new Error('bad hit');
       layer.hits.push({ step, drum, vel: v / 127 });
     }
     layers.push(layer);
   }
   if (i !== b.length) throw new Error('extra bytes');
-  return { bpm, kit, layers };
+  return { bpm, kit, band, layers };
 }

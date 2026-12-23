@@ -31,6 +31,7 @@ function readMidi(b) {
     tick += d;
     const st = b[i++];
     if (st === 0xff) { const type = b[i++]; const len = b[i++]; if (type === 0x51) tempo = (b[i] << 16) | (b[i + 1] << 8) | b[i + 2]; i += len; if (type === 0x2f) break; }
+    else if ((st & 0xf0) === 0xc0 || (st & 0xf0) === 0xd0) i++; // program change: one data byte
     else { const n = b[i++], v = b[i++]; if ((st & 0xf0) === 0x90 && v > 0) notes.push({ tick, ch: st & 15, n, v }); }
   }
   assert.equal(i, end, 'track length matches');
@@ -100,6 +101,32 @@ test('a full 4-layer loop still fits in a reasonable link', () => {
   const code = encodePattern(full);
   assert.ok(code.length < 800, `${code.length} chars`);
   assert.equal(decodePattern(code).layers[3].hits.length, 64);
+});
+
+test('share links carry all 6 drums and the backing band', () => {
+  const p = { bpm: 90, kit: 'orch', band: { style: 'funk', key: 7 }, layers: [{ muted: false, hits: [0, 1, 2, 3, 4, 5].map((d) => ({ step: d * 3, drum: d, vel: 0.9 })) }] };
+  const back = decodePattern(encodePattern(p));
+  assert.deepEqual(back.band, { style: 'funk', key: 7 });
+  assert.deepEqual(back.layers[0].hits.map((h) => h.drum), [0, 1, 2, 3, 4, 5]);
+});
+
+test('old (v1) share links still open', () => {
+  // v1: version 1, bpm 100, kit 808, 1 layer with 2 hits: kick on step 0, snare on step 8
+  const bytes = [1, 100, 0, 1, 2, (0 << 2) | 0, 127, (8 << 2) | 1, 64];
+  const code = Buffer.from(bytes).toString('base64url');
+  const p = decodePattern(code);
+  assert.equal(p.band.style, 'off');
+  assert.deepEqual(p.layers[0].hits.map((h) => [h.step, h.drum]), [[0, 0], [8, 1]]);
+});
+
+test('MIDI includes the band on its own channels with instrument changes', () => {
+  const ev = [{ step: 0, inst: 'bass', notes: [40], dur: 4, vel: 1 }, { step: 0, inst: 'ep', notes: [60, 64, 67], dur: 70, vel: 1 }];
+  const bytes = patternToMidi(beat, { bandEvents: ev });
+  const m = readMidi(bytes);
+  assert.ok(m.notes.some((n) => n.ch === 1 && n.n === 40), 'bass on channel 2');
+  assert.equal(m.notes.filter((n) => n.ch === 0).length, 3, 'chord on channel 1');
+  assert.equal(m.endTick, TOTAL_STEPS * (PPQ / 4), 'long notes are cut at the loop end');
+  assert.ok([...bytes].some((b, i) => b === 0xc1 && bytes[i + 1] === 33), 'bass program change');
 });
 
 test('broken share links are rejected, not half-loaded', () => {
